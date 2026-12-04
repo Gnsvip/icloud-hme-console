@@ -1,0 +1,19 @@
+[Unit]
+Description=Check and automatically recover Apple egress
+Wants=network-online.target
+After=network-online.target icloud-hme-egress.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/icloud-hme-main/.venv/bin/python /opt/icloud-hme-main/ops/egress_watchdog.py
+TimeoutStartSec=120
+StateDirectory=icloud-hme-egress-watchdog
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically check Apple authentication and iCloud routes
+
+[Timer]
+OnBootSec=30
+OnUnitInactiveSec=30
+AccuracySec=1
+Unit=icloud-hme-egress-watchdog.service
+
+[Install]
+WantedBy=timers.target
