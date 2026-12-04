@@ -28,7 +28,7 @@ export function InboxPage({ accounts }: { accounts: Row[] }) {
   const { enqueue } = useBackgroundTasks();
   const initial =
     new URLSearchParams(location.hash.split("?")[1]).get("email") || "";
-  const [account, setAccount] = useState("");
+  const [account, setAccount] = useState(() => new URLSearchParams(location.hash.split("?")[1]).get("account_id") || "");
   const [limit, setLimit] = useState(20);
   const [input, setInput] = useState(initial);
   const [search, setSearch] = useState(initial);
@@ -36,12 +36,13 @@ export function InboxPage({ accounts }: { accounts: Row[] }) {
   const [showRaw, setShowRaw] = useState(false);
   const [settings, setSettings] = useState<Row | null>(null);
   const path = search
-    ? `/api/inbox/search?alias=${enc(search)}&limit=${limit}`
+    ? `/api/inbox/search?alias=${enc(search)}&limit=${limit}&account_id=${enc(account)}`
     : account
       ? `/api/accounts/${enc(account)}/inbox?limit=${limit}&cache_only=1`
       : `/api/inbox?limit=${limit}&cache_only=1`;
   const query = useRemote(path, true, search ? 0 : 15000, !search);
-  const messages: Row[] = query.data?.emails || [];
+  const messages: Row[] = query.isPlaceholderData ? [] : query.data?.emails || [];
+  const scopedAccount = accounts.find(a => a.id === (account || (!query.isPlaceholderData && query.data?.account_id)));
   // Account ID and message UID together are the identity; UIDs overlap across accounts.
   const bodyQuery = useRemote(
     selected?.account_id && selected?.id
@@ -73,6 +74,7 @@ export function InboxPage({ accounts }: { accounts: Row[] }) {
         new URLSearchParams(location.hash.split("?")[1]).get("email") || "";
       setInput(email);
       setSearch(email);
+      setAccount(new URLSearchParams(location.hash.split("?")[1]).get("account_id") || "");
     };
     window.addEventListener("hashchange", update);
     return () => window.removeEventListener("hashchange", update);
@@ -95,7 +97,7 @@ export function InboxPage({ accounts }: { accounts: Row[] }) {
           variant="outline"
           disabled={!accounts.length}
           onClick={() =>
-            setSettings(accounts.find((a) => a.id === account) || accounts[0])
+            setSettings(scopedAccount || accounts[0])
           }
         >
           <Settings2 />
@@ -155,6 +157,9 @@ export function InboxPage({ accounts }: { accounts: Row[] }) {
           )}
         </div>
         <ErrorNotice error={query.error} retry={refresh} />
+        {search && scopedAccount && <p className="muted" style={{ padding: "0 20px 12px", margin: 0 }}>
+          查件账号：{scopedAccount.name || scopedAccount.real_email} · 收件邮箱：{scopedAccount.icloud_email || "未设置"}
+        </p>}
         {query.data?.errors?.length > 0 && (
           <div className="error-notice">
             部分账号未能刷新：{query.data.errors.join("；")}
@@ -168,13 +173,15 @@ export function InboxPage({ accounts }: { accounts: Row[] }) {
                 {messages.length} 封 {query.isFetching ? "· 更新中" : " "}
               </span>
             </div>
-            {query.isPending ? (
+            {query.isPending || query.isPlaceholderData ? (
               <Loading />
             ) : !messages.length ? (
               <Empty
-                title={search ? "没有找到邮件" : "收件箱暂无邮件"}
+                title={query.error ? "收件查询未完成" : search ? "没有找到邮件" : "收件箱暂无邮件"}
                 detail={
-                  search
+                  query.error
+                    ? "请查看上方错误信息，修复后重新查询。"
+                    : search
                     ? "确认邮箱地址，或稍后重新查询。"
                     : "点击右上角刷新，从 iCloud 获取最新邮件。"
                 }

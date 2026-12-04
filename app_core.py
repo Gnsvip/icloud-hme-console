@@ -374,7 +374,7 @@ def _mail_account_candidates(email_addr, preferred=""):
 
     return candidates
 
-def _find_alias_account_id(email_addr, preferred=""):
+def _find_alias_account_id(email_addr, preferred="", *, allow_fallback=True):
     email_addr = (email_addr or "").strip().lower()
     lookup_emails = {email_addr, base_icloud_email_address(email_addr)}
     preferred = (preferred or "").strip()
@@ -399,6 +399,8 @@ def _find_alias_account_id(email_addr, preferred=""):
             acc_id = _valid_account_id(row.get("account_id"))
             if acc_id:
                 return acc_id
+    if not allow_fallback:
+        return ""
     active = [a for a in _account_mgr.list_accounts() if a.get("status") == "active"]
     return active[0]["id"] if len(active) == 1 else ""
 

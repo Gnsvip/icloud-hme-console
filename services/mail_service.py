@@ -852,8 +852,30 @@ def api_search_inboxes():
     limit = max(1, min(request.args.get("limit", 20, type=int), 50))
     if not alias:
         return jsonify({"ok": False, "emails": [], "count": 0, "error": "请输入隐私邮箱地址"})
-    candidates = _mail_account_candidates(lookup_alias, "")
+    requested_account = request.args.get("account_id", "").strip()
+    owner_id = _find_alias_account_id(lookup_alias, "", allow_fallback=False)
+    if not owner_id:
+        owner_id = next((a["id"] for a in _account_mgr.list_accounts()
+                         if lookup_alias in {str(a.get("icloud_email") or "").lower(),
+                                             str(a.get("real_email") or "").lower()}), "")
+    selected = _account_mgr.get_account(requested_account) if requested_account else None
+    if requested_account and not selected:
+        return jsonify(ok=False, error="所选账号不存在，请刷新后重新选择。"), 404
+    if requested_account and owner_id and requested_account != owner_id:
+        return jsonify(ok=False, error="这个邮箱不属于所选账号，请切换到所属账号后查询。"), 409
+    scoped_id = requested_account or owner_id
+    if scoped_id:
+        owner = selected or _account_mgr.get_account(scoped_id)
+        if not owner:
+            return jsonify(ok=False, error="邮箱所属账号已失效，请刷新后重新选择。"), 404
+        # A known/selected owner is a boundary, not merely the first candidate.
+        # Empty mail or IMAP failure must never spill into another account.
+        candidates = [owner]
+    else:
+        candidates = _mail_account_candidates(lookup_alias, "")
     errors = []
+    if not candidates:
+        errors.append("没有可用于查询的收件账号，请先配置所属账号的 iCloud 邮箱和 App 专用密码。")
     for account in candidates:
         acc_id = account.get("id", "")
         try:
@@ -903,11 +925,13 @@ def api_search_inboxes():
         except Exception as exc:
             errors.append(f"转发 IMAP: {str(exc)[:160]}")
     return jsonify({
-        "ok": False,
+        "ok": not errors,
         "emails": [],
         "count": 0,
         "alias": alias,
-        "error": "没有找到发给这个邮箱的邮件" + (("。" + "；".join(errors[:3])) if errors else ""),
+        "account_id": scoped_id,
+        "lookup_alias": lookup_alias,
+        "error": ("收件查询未完成，暂时无法确认是否有邮件。" + "；".join(errors[:3])) if errors else "",
     })
 
 def api_inbox_stream(acc_id):

@@ -337,42 +337,18 @@ def test_cookie_helper_download_is_valid_zip():
     print("  PASS test_cookie_helper_download_is_valid_zip")
 
 
-def test_email_search_uses_owner_when_another_account_is_selected():
-    """邮箱查询必须忽略当前下拉框并在全部账号中查找。"""
+def test_email_search_rejects_a_different_selected_account():
+    """An explicit account must not silently query the alias's other owner."""
     from unittest.mock import patch
-
     from services import mail_service
     from web_ui import app
-
-    accounts = [
-        {"id": "selected", "icloud_email": "selected@icloud.com"},
-        {"id": "owner", "icloud_email": "owner@icloud.com"},
-    ]
-    calls = []
-
-    def fake_check(acc_id, alias, **_kwargs):
-        calls.append((acc_id, alias))
-        if acc_id == "owner":
-            return [{"id": "101", "to": alias, "subject": "Login code"}]
-        return []
-
-    with app.test_request_context(
-        "/api/inbox/search?alias=target%2Bsdahhz@icloud.com&account_id=selected&limit=10"
-    ):
-        with patch.object(mail_service, "_mail_account_candidates", return_value=accounts), \
-                patch.object(mail_service._account_mgr, "check_alias_mail", side_effect=fake_check), \
-                patch.object(mail_service, "_fetch_missing_bodies", side_effect=lambda _acc, rows, **_kw: rows), \
-                patch.object(mail_service, "_sync_inventory_from_messages"):
-            response = mail_service.api_search_inboxes()
-
-    data = response.get_json()
-    assert data["ok"] is True
-    assert data["account_id"] == "owner"
-    assert data["count"] == 1
-    assert data["alias"] == "target+sdahhz@icloud.com"
-    assert data["lookup_alias"] == "target@icloud.com"
-    assert calls == [("selected", "target@icloud.com"), ("owner", "target@icloud.com")]
-    print("  PASS test_email_search_uses_owner_when_another_account_is_selected")
+    with app.test_request_context("/api/inbox/search?alias=target%2Bsdahhz@icloud.com&account_id=selected&limit=10"):
+        with patch.object(mail_service, "_find_alias_account_id", return_value="owner"), \
+                patch.object(mail_service._account_mgr, "get_account", return_value={"id": "selected"}), \
+                patch.object(mail_service._account_mgr, "check_alias_mail") as check:
+            response, status = mail_service.api_search_inboxes()
+    assert status == 409 and response.get_json()["ok"] is False
+    check.assert_not_called()
 
 
 def test_specific_inbox_query_uses_base_for_arbitrary_plus_tag():

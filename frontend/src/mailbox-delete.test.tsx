@@ -20,6 +20,10 @@ it("shows Trash instead of the historical disabled badge for deleted records", a
   const entry = await screen.findByRole("row", { name: /gone@example.test/ });
   expect(within(entry).getByText("垃圾箱")).toBeTruthy();
   expect(within(entry).queryByText("已停用")).toBeNull();
+  fireEvent.click(within(entry).getByRole("button", { name: row.email }));
+  const target = new URLSearchParams(location.hash.split("?")[1]);
+  expect(target.get("email")).toBe(row.email);
+  expect(target.get("account_id")).toBe(row.account_id);
 });
 
 async function openDeletion(result: object) {

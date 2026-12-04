@@ -330,7 +330,7 @@ export function Mailboxes({
                           <button
                             className="email-link"
                             onClick={() =>
-                              (location.hash = "inbox?email=" + enc(row.email))
+                              (location.hash = "inbox?email=" + enc(row.email) + "&account_id=" + enc(row.account_id || ""))
                             }
                           >
                             {row.email}
@@ -417,7 +417,7 @@ export function Mailboxes({
           <div className="action-list">
             <button
               onClick={() => {
-                location.hash = "inbox?email=" + enc(actions.email);
+                location.hash = "inbox?email=" + enc(actions.email) + "&account_id=" + enc(actions.account_id || "");
               }}
             >
               <Mail />

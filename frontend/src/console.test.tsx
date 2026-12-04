@@ -170,6 +170,28 @@ describe("request lifecycle", () => {
   });
 });
 describe("mail and inventory interactions", () => {
+  it("keeps the alias owner in navigation and scopes searches when account selection changes", async () => {
+    location.hash = "inbox?email=sample%40icloud.com&account_id=b";
+    const fetcher = vi.fn(() => Promise.resolve(json({ ok: true, emails: [] })));
+    vi.stubGlobal("fetch", fetcher);
+    const { Wrapper } = wrapper();
+    render(<Wrapper><InboxPage accounts={accounts} /></Wrapper>);
+    expect((screen.getByRole("combobox", { name: "筛选账号" }) as HTMLSelectElement).value).toBe("b");
+    await screen.findByText("没有找到邮件");
+    expect((fetcher.mock.calls as any[])[0][0]).toContain("account_id=b");
+    fireEvent.change(screen.getByRole("combobox", { name: "筛选账号" }), { target: { value: "a" } });
+    await waitFor(() => expect((fetcher.mock.calls as any[]).some(([path]) => path.includes("account_id=a"))).toBe(true));
+    act(() => { location.hash = "inbox?email=another%40icloud.com&account_id=b"; window.dispatchEvent(new Event("hashchange")); });
+    await waitFor(() => expect((fetcher.mock.calls as any[]).some(([path]) => path.includes("another%40icloud.com") && path.includes("account_id=b"))).toBe(true));
+  });
+  it("labels a failed mail query as incomplete instead of claiming there is no mail", async () => {
+    location.hash = "inbox?email=sample%40icloud.com&account_id=b";
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json({ ok: false, error: "所属账号 IMAP 登录失败" }))));
+    const { Wrapper } = wrapper();
+    render(<Wrapper><InboxPage accounts={accounts} /></Wrapper>);
+    expect(await screen.findByText("收件查询未完成")).toBeTruthy();
+    expect(screen.queryByText("没有找到邮件")).toBeNull();
+  });
   it("offers readable and original bodies and resets the view for another email", async () => {
     const url = "https://tracking.example.test/click?token=" + "long-token-".repeat(100);
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json({ ok: true, emails: [
