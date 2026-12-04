@@ -33,6 +33,22 @@ async function verify() {
 async function poll() { await act(async () => { await vi.advanceTimersByTimeAsync(1500); }); }
 
 describe("Apple login", () => {
+  it("keeps the code form available after a network failure without restarting or automatically resubmitting", async () => {
+    render(<AppleLoginForm close={vi.fn()} done={vi.fn()} />);
+    await signIn();
+    fetcher.mockResolvedValueOnce(json({ ...flow, state: "verifying" }));
+    await verify();
+    fetcher.mockResolvedValue(json({ ...flow, error: "提交验证码时连接 Apple 中断，尚未确认验证结果。登录会话已保留，请稍后重新输入验证码提交，无需重填账号密码。" }));
+    await poll();
+    expect(screen.getByLabelText("六位验证码")).toBeTruthy();
+    expect(screen.queryByLabelText(/Apple 登录密码/)).toBeNull();
+    expect(screen.getByText(/登录会话已保留/)).toBeTruthy();
+    await poll();
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/verify"))).toHaveLength(1);
+    await verify();
+    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith("/verify"))).toHaveLength(2);
+    expect(fetcher.mock.calls.filter(([url]) => url === "/api/apple-login")).toHaveLength(1);
+  });
   it("shows terms inline and requires separate unchecked consents before continuing", async () => {
     fetcher.mockResolvedValueOnce(json(termsFlow));
     render(<AppleLoginForm close={vi.fn()} done={vi.fn()} />);

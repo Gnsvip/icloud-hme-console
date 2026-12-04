@@ -304,6 +304,38 @@ SETUP = "https://setup.icloud.com/setup/ws/1/accountLogin"
 SETUP_CN = "https://setup.icloud.com.cn/setup/ws/1/accountLogin"
 
 
+@pytest.mark.parametrize("failure", [requests.ReadTimeout("private response"), requests.ConnectionError("private response")])
+def test_verification_network_failure_keeps_session_for_explicit_retry(rig, tmp_path, caplog, failure):
+    client, calls = scripted_apple(rig, tmp_path, [
+        (AUTH + "/verify/trusteddevice/securitycode", failure, None),
+        (AUTH + "/verify/trusteddevice/securitycode", 204, None),
+        (AUTH + "/2sv/trust", 204, None),
+        (SETUP, 200, {"dsInfo": {**IDENTITY, "hsaVersion": 2}, "hsaTrustedBrowser": True, "webservices": {}}),
+    ])
+    flow = start(rig)
+    rig.manager.verify(flow.id, "123456")
+    assert idle(rig.manager, flow.id).state == "awaiting_code"
+    assert "尚未确认" in flow.error and "无需重填" in flow.error
+    assert flow.client is client and flow.attempts == 0 and not flow.code_accepted
+    assert len(calls) == 1 and not rig.accounts.accounts
+    assert "Apple login transport time=" in caplog.text
+    assert type(failure).__name__ in caplog.text
+    assert all(secret not in caplog.text for secret in (INPUT["apple_id"], INPUT["password"], "123456", "private response", "synthetic-session"))
+    rig.manager.verify(flow.id, "123456")
+    assert idle(rig.manager, flow.id).state == "complete"
+    assert client.authenticate.call_count == 1 and len(calls) == 4
+
+
+def test_cancel_after_verification_network_failure_disposes_kept_session(rig):
+    rig.apple.validate_2fa_code.side_effect = requests.ReadTimeout()
+    flow = start(rig)
+    rig.manager.verify(flow.id, "123456")
+    assert idle(rig.manager, flow.id).state == "awaiting_code"
+    rig.manager.cancel(flow.id)
+    assert flow.client is None and flow.temporary is None
+    assert not rig.accounts.accounts
+
+
 @pytest.mark.parametrize("host,target,setup", [
     ("icloud.com", "iCloud.com.cn", SETUP),
     ("icloud.com.cn", "iCloud.com", SETUP_CN),

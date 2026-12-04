@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 import requests
@@ -319,6 +320,12 @@ class AppleLoginManager:
                         flow.state = "awaiting_connection"
                         flow.resume_step = "finish" if flow.phase == "validate_session" else "trust"
                         flow.error = f"验证码已通过，但连接{region} iCloud 暂时中断。请点击“继续连接”，无需重新输入验证码。"
+                    elif flow.phase == "verify_code" and connection_error(exc) and time.monotonic() < flow.expires:
+                        # A lost response does not prove an invalid code. Keep the
+                        # same challenge and let the user explicitly retry; never
+                        # replay an OTP automatically or count a network failure.
+                        flow.state = "awaiting_code"
+                        flow.error = "提交验证码时连接 Apple 中断，尚未确认验证结果。登录会话已保留，请稍后重新输入验证码提交，无需重填账号密码。"
         finally:
             with flow.lock:
                 flow.busy = False
@@ -355,7 +362,18 @@ class AppleLoginManager:
             account_login = hostname in ("setup.icloud.com", "setup.icloud.com.cn") and parts.path == "/setup/ws/1/accountLogin"
             if account_login:
                 kwargs["allow_redirects"] = False
-            response = send(request, **kwargs)
+            started = time.monotonic()
+            try:
+                response = send(request, **kwargs)
+            except requests.RequestException as exc:
+                # No URLs with queries, headers, response bodies, identifiers or
+                # exception messages: these may contain Apple credentials.
+                logging.getLogger(__name__).warning(
+                    "Apple login transport time=%s phase=%s region=%s host=%s error=%s elapsed=%.1f",
+                    datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    flow.phase, flow.host, hostname, type(exc).__name__, time.monotonic() - started,
+                )
+                raise
             flow.http_status = getattr(response, "status_code", 0)
             if flow.phase in ("verify_code", "trust_session", "open_session"):
                 logging.getLogger(__name__).info(
@@ -472,6 +490,7 @@ class AppleLoginManager:
             flow.state = "awaiting_code"
 
     def _verify(self, flow, code):
+        flow.phase = "verify_code"
         valid = flow.client.validate_2fa_code(code)
         self._check(flow)
         if not valid or flow.client.requires_2fa:
